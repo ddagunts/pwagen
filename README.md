@@ -108,7 +108,8 @@ inside the app, so unrelated browsing never runs under that app's UID.
 **Pull to refresh.** Dragging down with the page already at its top reloads it. The
 gesture is only claimed while the page has nowhere left to scroll. It is abandoned as
 soon as the page moves or a second finger lands, so it cannot swallow a swipe the site
-wanted.
+wanted. It is on by default and can be switched off per app in the editor, for a page
+that does its own refreshing from the top edge and would fight the app for the drag.
 
 **Full screen.** On by default: the system bars are hidden and the site fills the
 display, with a swipe from the top edge bringing the status bar back. Turn it off and

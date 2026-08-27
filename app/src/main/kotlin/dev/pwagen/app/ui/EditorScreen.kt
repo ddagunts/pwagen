@@ -92,6 +92,9 @@ fun EditorScreen(
     var drawUnderCutout by remember {
         mutableStateOf(initial?.config?.drawUnderCutout ?: false)
     }
+    var pullToRefresh by remember {
+        mutableStateOf(initial?.config?.pullToRefresh ?: true)
+    }
     var capabilities by remember {
         mutableStateOf(initial?.config?.capabilities ?: Capabilities())
     }
@@ -264,6 +267,16 @@ fun EditorScreen(
                 ) { drawUnderCutout = it }
             }
 
+            CapabilityToggle(
+                "Pull to refresh",
+                pullToRefresh,
+                detail = "Dragging down with the page at its top reloads it. " +
+                    "The gesture is only claimed while the page has nowhere " +
+                    "left to scroll. Off for a site that refreshes itself from " +
+                    "the top edge, where the two would compete for the same " +
+                    "drag.",
+            ) { pullToRefresh = it }
+
             HorizontalDivider()
 
             Section("Capabilities", "Off by default. Anything left off is absent from the generated app's manifest, not merely unused.")
@@ -432,6 +445,7 @@ fun EditorScreen(
                             fullscreen = fullscreen,
                             keepStatusBar = keepStatusBar,
                             drawUnderCutout = drawUnderCutout,
+                            pullToRefresh = pullToRefresh,
                             capabilities = capabilities,
                             network = network,
                             domainRules = DomainRules(

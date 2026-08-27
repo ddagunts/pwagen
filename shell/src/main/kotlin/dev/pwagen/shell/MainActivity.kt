@@ -124,9 +124,15 @@ class MainActivity : Activity() {
             // Observed, never consumed: returning false leaves every event to
             // the WebView's own handling, so the page behaves exactly as before
             // unless the drag turns out to be a pull from the very top.
-            setOnTouchListener { _, event ->
-                trackPull(event)
-                false
+            //
+            // Not set at all when the PWA was generated without pull to
+            // refresh: the page keeps every event for itself, and none of the
+            // tracking state below is ever touched.
+            if (config.pullToRefresh) {
+                setOnTouchListener { _, event ->
+                    trackPull(event)
+                    false
+                }
             }
         }
 

@@ -197,6 +197,17 @@ data class PwaConfig(
      */
     val drawUnderCutout: Boolean = false,
 
+    /**
+     * Whether dragging down with the page at its top reloads it.
+     *
+     * On by default, where it has always been: a chromeless app has no other
+     * way to ask for a reload, and the gesture only claims itself while the
+     * page has nowhere left to scroll, so it cannot steal a swipe the site
+     * wanted. Off for a page that does its own refreshing from the top edge,
+     * where the two would fight over the same drag.
+     */
+    val pullToRefresh: Boolean = true,
+
     val capabilities: Capabilities = Capabilities(),
 
     /**
