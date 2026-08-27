@@ -101,8 +101,8 @@ android {
         applicationId = "dev.pwagen.app"
         minSdk = 30
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
 
     // A local development key, gitignored, so test builds install and can be
