@@ -23,6 +23,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import java.io.File
 
 /**
@@ -50,6 +52,9 @@ class PwaInstaller(private val context: Context) {
      * rules already set against it, which is why package names are derived
      * deterministically rather than randomly.
      *
+     * Blocks while the APK is copied into the install session, so call it off
+     * the main thread.
+     *
      * @param onResult invoked on the main thread once the system reports back.
      */
     fun install(apk: File, packageName: String, onResult: (Result) -> Unit) {
@@ -58,20 +63,33 @@ class PwaInstaller(private val context: Context) {
             PackageInstaller.SessionParams.MODE_FULL_INSTALL,
         ).apply {
             setAppPackageName(packageName)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Added in API 34, not 33. Honoured only because the manifest
+            // declares ENFORCE_UPDATE_OWNERSHIP; without it the platform drops
+            // the request silently.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 setRequestUpdateOwnership(true)
             }
         }
 
-        registerResultReceiver(packageName, onResult)
+        val receiver = registerResultReceiver(packageName, onResult)
 
-        val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            session.openWrite(packageName, 0, apk.length()).use { output ->
-                apk.inputStream().use { input -> input.copyTo(output) }
-                session.fsync(output)
+        var sessionId = -1
+        try {
+            sessionId = installer.createSession(params)
+            installer.openSession(sessionId).use { session ->
+                session.openWrite(packageName, 0, apk.length()).use { output ->
+                    apk.inputStream().use { input -> input.copyTo(output) }
+                    session.fsync(output)
+                }
+                session.commit(statusIntentSender(packageName, sessionId))
             }
-            session.commit(statusIntentSender(packageName, sessionId))
+        } catch (e: Exception) {
+            // Nothing will ever report back for a session that never committed,
+            // so the receiver and the half-written session are cleaned up here
+            // rather than left behind until the process dies.
+            context.unregisterReceiver(receiver)
+            if (sessionId != -1) runCatching { installer.abandonSession(sessionId) }
+            throw e
         }
     }
 
@@ -83,14 +101,21 @@ class PwaInstaller(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         ).intentSender
 
-    private fun registerResultReceiver(packageName: String, onResult: (Result) -> Unit) {
+    private fun registerResultReceiver(
+        packageName: String,
+        onResult: (Result) -> Unit,
+    ): BroadcastReceiver {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context, intent: Intent) {
                 when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                         // The platform wants to show its confirmation dialog.
                         // Launch it and stay registered for the real outcome.
-                        val confirmation = IntentCompat.getParcelable(intent)
+                        val confirmation = IntentCompat.getParcelableExtra(
+                            intent,
+                            Intent.EXTRA_INTENT,
+                            Intent::class.java,
+                        )
                         confirmation?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         confirmation?.let(receiverContext::startActivity)
                         return
@@ -109,42 +134,18 @@ class PwaInstaller(private val context: Context) {
             }
         }
 
-        ContextCompat.registerNotExportedReceiver(
+        ContextCompat.registerReceiver(
             context,
             receiver,
             IntentFilter(actionFor(packageName)),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        return receiver
     }
 
     private fun actionFor(packageName: String) = "$INSTALL_ACTION.$packageName"
 
     private companion object {
         const val INSTALL_ACTION = "dev.pwagen.app.INSTALL_RESULT"
-    }
-}
-
-/** Keeps the deprecated/typed-extra branching out of the installer logic. */
-private object IntentCompat {
-    fun getParcelable(intent: Intent): Intent? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableExtra(Intent.EXTRA_INTENT)
-        }
-}
-
-private object ContextCompat {
-    fun registerNotExportedReceiver(
-        context: Context,
-        receiver: BroadcastReceiver,
-        filter: IntentFilter,
-    ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            context.registerReceiver(receiver, filter)
-        }
     }
 }

@@ -28,6 +28,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.FileUriExposedException
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
@@ -84,9 +85,15 @@ class MainActivity : Activity() {
 
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
-    /** Hosts silenced for good. A copy: the stored set must not be mutated. */
+    /**
+     * Hosts silenced for good. A copy, because the stored set must not be
+     * mutated, and a concurrent one: it is read from WebView worker threads
+     * while the Mute button adds to it on the main thread.
+     */
     private val mutedHosts: MutableSet<String> by lazy {
-        prefs.getStringSet(MUTED_HOSTS, emptySet()).orEmpty().toMutableSet()
+        Collections.newSetFromMap<String>(ConcurrentHashMap()).apply {
+            addAll(prefs.getStringSet(MUTED_HOSTS, emptySet()).orEmpty())
+        }
     }
 
     /**
@@ -97,6 +104,13 @@ class MainActivity : Activity() {
         Collections.newSetFromMap(ConcurrentHashMap())
 
     private var blockNotice: View? = null
+
+    /**
+     * The back callback, present only while the page has history to walk back
+     * through. Typed loosely because OnBackInvokedCallback does not exist
+     * below API 33, and nothing here should depend on resolving it there.
+     */
+    private var historyBack: Any? = null
 
     private var pullStartY = 0f
     private var pullFromTop = false
@@ -151,22 +165,12 @@ class MainActivity : Activity() {
         applyThemeColor()
         applyWindowFit(root)
 
-        // Predictive back is on by default for apps targeting API 35 and up, and
-        // when it is, the system routes Back through this dispatcher and never
-        // calls onBackPressed. Without the registration, Back would leave the app
-        // instead of walking the page's history.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                OnBackInvokedCallback { goBackOrExit() },
-            )
-        }
-
         CookieManager.getInstance()
             .setAcceptThirdPartyCookies(webView, config.capabilities.thirdPartyCookies)
 
         val restored = savedInstanceState?.let { webView.restoreState(it) } != null
         if (!restored) webView.loadUrl(config.url)
+        syncBackCallback()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -175,6 +179,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // WebView.destroy() expects the view to be out of the hierarchy first.
+        root.removeView(webView)
         webView.destroy()
         super.onDestroy()
     }
@@ -188,14 +194,47 @@ class MainActivity : Activity() {
     }
 
     /**
+     * Keeps Back walking the page's history on API 33 and up.
+     *
+     * Predictive back is on by default for apps targeting API 35 and up, and
+     * when it is, the system routes Back through this dispatcher and never
+     * calls onBackPressed. The callback is registered only while there is
+     * history to go back to: a callback that is always present claims every
+     * Back, which stops the system from previewing the return to the home
+     * screen with its animation. With nothing registered the system handles
+     * the last Back itself.
+     *
+     * Called whenever the history changes, from [ScopedWebViewClient].
+     */
+    private fun syncBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+
+        val wanted = webView.canGoBack()
+        val registered = historyBack as OnBackInvokedCallback?
+        if (wanted && registered == null) {
+            val callback = OnBackInvokedCallback { webView.goBack() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback,
+            )
+            historyBack = callback
+        } else if (!wanted && registered != null) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(registered)
+            historyBack = null
+        }
+    }
+
+    /**
      * The pre-API-33 delivery path for [goBackOrExit].
      *
      * Still reachable: this runs from API 30, and below 33 there is no back
      * dispatcher to register with. From 33 the manifest opts into the predictive
-     * back callback and the system stops calling this entirely, which is why the
-     * registration in onCreate is not an alternative but the primary route.
+     * back callback and the system stops calling this entirely, which is why
+     * [syncBackCallback] is not an alternative but the primary route. Lint's
+     * advice to use AndroidX's OnBackPressedDispatcher does not apply: the
+     * shell carries no AndroidX dependency by design.
      */
-    @Suppress("DEPRECATION", "MissingSuperCall", "OVERRIDE_DEPRECATION")
+    @Suppress("DEPRECATION", "MissingSuperCall", "OVERRIDE_DEPRECATION", "GestureBackNavigation")
     override fun onBackPressed() = goBackOrExit()
 
     private fun loadConfig(): PwaConfig =
@@ -522,14 +561,26 @@ class MainActivity : Activity() {
         setTaskDescription(description)
     }
 
-    /** Sends a URL that left [PwaConfig.scope] to the system browser. */
+    /**
+     * Sends a URL that left [PwaConfig.scope] to the system browser.
+     *
+     * The URL comes from the page, so it is treated the way a browser treats
+     * one: only activities that declare themselves BROWSABLE may receive it,
+     * and a scheme the platform refuses to hand over, such as file:, is logged
+     * rather than allowed to crash the app.
+     */
     private fun openExternally(url: String) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             startActivity(intent)
         } catch (e: ActivityNotFoundException) {
             Log.w(TAG, "No handler for off-scope URL", e)
+        } catch (e: FileUriExposedException) {
+            Log.w(TAG, "Refused to expose a file: URL to another app", e)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Not permitted to open off-scope URL", e)
         }
     }
 
@@ -594,10 +645,18 @@ class MainActivity : Activity() {
                 OffScopePolicy.ALLOW -> false
                 OffScopePolicy.BLOCK -> true
                 OffScopePolicy.EXTERNAL -> {
-                    openExternally(url)
+                    // An iframe can navigate on its own — an ad frame is the
+                    // usual culprit — and must not be able to throw the user
+                    // into another app for it. The main frame, or a tap the
+                    // user actually made, still can.
+                    if (request.isForMainFrame || request.hasGesture()) openExternally(url)
                     true
                 }
             }
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            syncBackCallback()
         }
     }
 

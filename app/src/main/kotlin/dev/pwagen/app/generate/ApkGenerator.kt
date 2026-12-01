@@ -17,6 +17,7 @@
 package dev.pwagen.app.generate
 
 import com.android.apksig.ApkSigner
+import com.android.apksig.KeyConfig
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.ByteInputSource
 import com.reandroid.arsc.chunk.xml.ResXmlAttribute
@@ -221,7 +222,7 @@ class ApkGenerator(private val templateBytes: ByteArray) {
         }
 
         val iconFiles = module.listResFiles().filter { resFile ->
-            resFile.entryList.any { it.resourceId == iconResourceId }
+            resFile.any { it.resourceId == iconResourceId }
         }
         if (iconFiles.isEmpty()) {
             throw GenerationException(
@@ -230,7 +231,7 @@ class ApkGenerator(private val templateBytes: ByteArray) {
         }
 
         for (resFile in iconFiles) {
-            val density = resFile.entryList
+            val density = resFile
                 .firstOrNull { it.resourceId == iconResourceId }
                 ?.resConfig
                 ?.densityValue
@@ -245,7 +246,7 @@ class ApkGenerator(private val templateBytes: ByteArray) {
     private fun sign(input: File, output: File, key: SigningKey) {
         val signerConfig = ApkSigner.SignerConfig.Builder(
             "pwagen",
-            key.privateKey,
+            KeyConfig.Jca(key.privateKey),
             key.certificates,
         ).build()
 

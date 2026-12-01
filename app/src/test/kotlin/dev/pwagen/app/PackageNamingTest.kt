@@ -17,6 +17,7 @@
 package dev.pwagen.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -149,6 +150,33 @@ class PackageNamingTest {
     fun `rejects a URL with no host`() {
         assertThrows(IllegalArgumentException::class.java) {
             PackageNaming.derive("not a url")
+        }
+    }
+
+    @Test
+    fun `every derived name is valid`() {
+        listOf(
+            "https://example.com/",
+            "https://192.168.1.10:8443/",
+            "https://my-site.co.uk/app",
+            "https://public.example/",
+        ).forEach { url ->
+            val derived = PackageNaming.derive(url, "work")
+            assertTrue(derived, PackageNaming.isValid(derived))
+        }
+    }
+
+    @Test
+    fun `names that could escape a directory are invalid`() {
+        listOf(
+            "../evil",
+            "dev.pwagen.pwa.com_example/../../x",
+            "dev/pwagen",
+            "single",
+            "dev.1digit",
+            "",
+        ).forEach { name ->
+            assertFalse(name, PackageNaming.isValid(name))
         }
     }
 }

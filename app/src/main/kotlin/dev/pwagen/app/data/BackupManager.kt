@@ -16,6 +16,7 @@
 
 package dev.pwagen.app.data
 
+import dev.pwagen.app.PackageNaming
 import dev.pwagen.config.PwaConfig
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.InputStream
@@ -106,12 +107,21 @@ class BackupManager(private val repository: PwaRepository) {
             }
         }
 
+        // A bundle is a file from outside the app, and package names become
+        // file names under filesDir. Refuse the whole bundle rather than
+        // importing part of it, so a bad file cannot half-apply.
+        restored.firstOrNull { !PackageNaming.isValid(it.packageName) }?.let {
+            throw IllegalArgumentException("Not a valid package name: ${it.packageName}")
+        }
+
         val restoredNames = restored.map { it.packageName }.toSet()
         val merged = repository.load().filterNot { it.packageName in restoredNames } + restored
         repository.save(merged)
 
+        // Only icons belonging to a web app in this bundle. That also keeps an
+        // entry name such as "icons/../x.png" from reaching the file system.
         for ((packageName, png) in icons) {
-            repository.saveIcon(packageName, png)
+            if (packageName in restoredNames) repository.saveIcon(packageName, png)
         }
         return restored
     }

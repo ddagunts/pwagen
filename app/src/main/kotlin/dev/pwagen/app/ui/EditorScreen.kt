@@ -48,6 +48,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +63,7 @@ import dev.pwagen.config.DomainRules
 import dev.pwagen.config.NetworkSecurity
 import dev.pwagen.config.OffScopePolicy
 import dev.pwagen.config.PwaConfig
+import kotlinx.serialization.KSerializer
 
 /**
  * Add or edit one web app.
@@ -81,36 +84,38 @@ fun EditorScreen(
     onDelete: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
-    var url by remember { mutableStateOf(initial?.config?.url.orEmpty()) }
-    var label by remember { mutableStateOf(initial?.config?.label.orEmpty()) }
-    var discriminator by remember { mutableStateOf("") }
-    var themeColor by remember { mutableStateOf(initial?.config?.themeColor ?: "#101010") }
-    var fullscreen by remember { mutableStateOf(initial?.config?.fullscreen ?: true) }
-    var keepStatusBar by remember {
+    // Saveable rather than remembered: the activity is recreated on rotation,
+    // and a half-filled form should come through that intact.
+    var url by rememberSaveable { mutableStateOf(initial?.config?.url.orEmpty()) }
+    var label by rememberSaveable { mutableStateOf(initial?.config?.label.orEmpty()) }
+    var discriminator by rememberSaveable { mutableStateOf("") }
+    var themeColor by rememberSaveable { mutableStateOf(initial?.config?.themeColor ?: "#101010") }
+    var fullscreen by rememberSaveable { mutableStateOf(initial?.config?.fullscreen ?: true) }
+    var keepStatusBar by rememberSaveable {
         mutableStateOf(initial?.config?.keepStatusBar ?: false)
     }
-    var drawUnderCutout by remember {
+    var drawUnderCutout by rememberSaveable {
         mutableStateOf(initial?.config?.drawUnderCutout ?: false)
     }
-    var pullToRefresh by remember {
+    var pullToRefresh by rememberSaveable {
         mutableStateOf(initial?.config?.pullToRefresh ?: true)
     }
-    var capabilities by remember {
+    var capabilities by rememberSaveable(stateSaver = jsonSaver(Capabilities.serializer())) {
         mutableStateOf(initial?.config?.capabilities ?: Capabilities())
     }
-    var network by remember {
+    var network by rememberSaveable(stateSaver = jsonSaver(NetworkSecurity.serializer())) {
         mutableStateOf(initial?.config?.network ?: NetworkSecurity())
     }
-    var offScope by remember {
+    var offScope by rememberSaveable {
         mutableStateOf(initial?.config?.offScopePolicy ?: OffScopePolicy.EXTERNAL)
     }
-    var ruleMode by remember {
+    var ruleMode by rememberSaveable {
         mutableStateOf(initial?.config?.domainRules?.mode ?: DomainRuleMode.OFF)
     }
-    var patterns by remember {
+    var patterns by rememberSaveable {
         mutableStateOf(initial?.config?.domainRules?.patterns.orEmpty().joinToString("\n"))
     }
-    var announceBlocks by remember {
+    var announceBlocks by rememberSaveable {
         mutableStateOf(initial?.config?.domainRules?.announceBlocks ?: false)
     }
 
@@ -567,6 +572,16 @@ private fun CapabilityToggle(
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
+
+/**
+ * Saves a `@Serializable` value as its JSON, for state that a Bundle cannot hold
+ * directly. The config classes are already serializable for the generated APK,
+ * so this reuses that rather than making them Parcelable as well.
+ */
+private fun <T> jsonSaver(serializer: KSerializer<T>): Saver<T, String> = Saver(
+    save = { PwaConfig.json.encodeToString(serializer, it) },
+    restore = { PwaConfig.json.decodeFromString(serializer, it) },
+)
 
 /** Scope defaults to the URL's origin, which is the useful boundary in practice. */
 private fun scopeOf(url: String): String {

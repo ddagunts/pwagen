@@ -74,7 +74,7 @@ val androidSdkDirectory: File = run {
     File(path)
 }
 
-val buildToolsPath = androidSdkDirectory.resolve("build-tools/36.1.0").absolutePath
+val buildToolsPath = androidSdkDirectory.resolve("build-tools/37.0.0").absolutePath
 
 // Resolved to plain strings at configuration time: a lambda here would capture
 // the build script itself, which the configuration cache cannot serialize.
@@ -92,7 +92,7 @@ android {
     namespace = "dev.pwagen.app"
 
     compileSdk {
-        version = release(36) {
+        version = release(37) {
             minorApiLevel = 1
         }
     }
@@ -146,6 +146,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

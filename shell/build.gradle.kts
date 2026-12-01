@@ -7,10 +7,8 @@ plugins {
 android {
     namespace = "dev.pwagen.shell"
 
-    // android-36.1 is the platform installed locally; the minor level must be
-    // stated explicitly or AGP looks for a plain android-36 that is not present.
     compileSdk {
-        version = release(36) {
+        version = release(37) {
             minorApiLevel = 1
         }
     }

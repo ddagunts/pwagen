@@ -11,6 +11,13 @@
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!--
+      Lets pwagen claim update ownership of the apps it installs (API 34+), so
+      another store or installer cannot silently update a generated app with an
+      APK of its own. A normal permission: granted at install, never prompted.
+    -->
+    <uses-permission android:name="android.permission.ENFORCE_UPDATE_OWNERSHIP" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -20,8 +27,7 @@
 
         <activity
             android:name=".GeneratorActivity"
-            android:exported="true"
-            android:label="@string/app_name">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

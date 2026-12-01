@@ -58,6 +58,8 @@ data class GeneratorUiState(
     val keyFingerprint: String? = null,
     val keyStrongBoxBacked: Boolean = false,
     val keyProblem: String? = null,
+    /** False until the stored web apps have been read for the first time. */
+    val loaded: Boolean = false,
 )
 
 class GeneratorViewModel(application: Application) : AndroidViewModel(application) {
@@ -69,25 +71,68 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
     private val _state = MutableStateFlow(GeneratorUiState())
     val state: StateFlow<GeneratorUiState> = _state.asStateFlow()
 
+    /**
+     * The icon chosen in the editor and not yet saved.
+     *
+     * Held here rather than in the composition so it survives the activity
+     * being recreated, which the system picker makes likely: it is a separate
+     * activity, and rotating while it is open recreates this one underneath.
+     */
+    private val _pickedIcon = MutableStateFlow<ByteArray?>(null)
+    val pickedIcon: StateFlow<ByteArray?> = _pickedIcon.asStateFlow()
+
     init {
-        refresh()
-        inspectSigningKey()
+        viewModelScope.launch {
+            refresh()
+            inspectSigningKey()
+        }
     }
 
     // ------------------------------------------------------------------ editing
 
     fun save(config: PwaConfig, icon: ByteArray?) {
-        val existing = repository.load()
-        val updated = existing.filterNot { it.packageName == config.packageName } + config
-        repository.save(updated)
-        icon?.let { repository.saveIcon(config.packageName, it) }
-        refresh()
+        viewModelScope.launch {
+            persist(config, icon)
+            refresh()
+        }
     }
 
+    private suspend fun persist(config: PwaConfig, icon: ByteArray?) =
+        withContext(Dispatchers.IO) {
+            val existing = repository.load()
+            val updated = existing.filterNot { it.packageName == config.packageName } + config
+            repository.save(updated)
+            icon?.let { repository.saveIcon(config.packageName, it) }
+        }
+
     fun forget(packageName: String) {
-        repository.forget(packageName)
-        refresh()
-        show(Message("Removed from pwagen. The installed app is still on your device."))
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.forget(packageName) }
+            refresh()
+            show(Message("Removed from pwagen. The installed app is still on your device."))
+        }
+    }
+
+    /** Reads and downsizes an image the user picked, off the main thread. */
+    fun pickIcon(source: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    AndroidIconRenderer.normalise(
+                        getApplication<Application>().contentResolver,
+                        source,
+                    )
+                }
+            }.onSuccess { png ->
+                _pickedIcon.value = png
+            }.onFailure {
+                show(Message("That image could not be read", isError = true))
+            }
+        }
+    }
+
+    fun clearPickedIcon() {
+        _pickedIcon.value = null
     }
 
     /** Derives the package name for a URL, or null while the URL is unusable. */
@@ -116,21 +161,24 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
                 val bumped = entry.config.copy(versionCode = entry.config.versionCode + 1)
                 val apk = withContext(Dispatchers.Default) { build(bumped, icon) }
 
-                save(bumped, icon)
+                persist(bumped, icon)
+                refresh()
 
-                installer.install(apk, bumped.packageName) { result ->
-                    _state.update { it.copy(busyWith = null) }
-                    when (result) {
-                        is PwaInstaller.Result.Success ->
-                            show(Message("${bumped.label} installed"))
+                withContext(Dispatchers.IO) {
+                    installer.install(apk, bumped.packageName) { result ->
+                        _state.update { it.copy(busyWith = null) }
+                        when (result) {
+                            is PwaInstaller.Result.Success ->
+                                show(Message("${bumped.label} installed"))
 
-                        is PwaInstaller.Result.Cancelled ->
-                            show(Message("Install cancelled"))
+                            is PwaInstaller.Result.Cancelled ->
+                                show(Message("Install cancelled"))
 
-                        is PwaInstaller.Result.Failure ->
-                            show(Message(result.message, isError = true))
+                            is PwaInstaller.Result.Failure ->
+                                show(Message(result.message, isError = true))
+                        }
+                        apk.delete()
                     }
-                    apk.delete()
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(busyWith = null) }
@@ -224,22 +272,28 @@ class GeneratorViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun show(message: Message) = _state.update { it.copy(message = message) }
 
-    private fun refresh() {
-        val entries = repository.load().map { config ->
-            PwaEntry(config, repository.loadIcon(config.packageName))
+    private suspend fun refresh() {
+        val entries = withContext(Dispatchers.IO) {
+            repository.load().map { config ->
+                PwaEntry(config, repository.loadIcon(config.packageName))
+            }
         }
-        _state.update { it.copy(entries = entries.sortedBy { entry -> entry.config.label }) }
+        _state.update {
+            it.copy(entries = entries.sortedBy { entry -> entry.config.label }, loaded = true)
+        }
     }
 
     /**
      * Reports the signing key's state without creating one, so first launch does
      * not silently mint a key before the user has asked for anything.
      */
-    private fun inspectSigningKey() {
-        if (!KeystoreSigningKey.exists()) return
-
+    private suspend fun inspectSigningKey() {
         try {
-            val key = KeystoreSigningKey.loadOrCreate()
+            // Keystore calls are binder IPC to the keystore daemon.
+            val key = withContext(Dispatchers.IO) {
+                if (KeystoreSigningKey.exists()) KeystoreSigningKey.loadOrCreate() else null
+            } ?: return
+
             _state.update {
                 it.copy(
                     keyFingerprint = key.fingerprint,

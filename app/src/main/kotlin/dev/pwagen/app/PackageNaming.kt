@@ -52,6 +52,18 @@ object PackageNaming {
      *   accounts on the same service. Blank means the plain host-derived name.
      * @throws IllegalArgumentException if [url] has no usable host.
      */
+    /**
+     * Whether [packageName] is a legal manifest package name: two or more
+     * dot-separated segments, each starting with an ASCII letter.
+     *
+     * Also what makes a name safe to use as a file name, since it rules out
+     * path separators and `..`. Anything read from outside the app, such as an
+     * imported backup, goes through this before it is trusted.
+     */
+    fun isValid(packageName: String): Boolean = VALID_PACKAGE.matches(packageName)
+
+    private val VALID_PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
+
     fun derive(url: String, discriminator: String = ""): String {
         val host = hostOf(url)
         require(host.isNotBlank()) { "URL has no host: $url" }
