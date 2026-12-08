@@ -114,8 +114,9 @@ that does its own refreshing from the top edge and would fight the app for the d
 **Full screen.** On by default: the system bars are hidden and the site fills the
 display, with a swipe from the top edge bringing the status bar back. Turn it off and
 the bars stay put with the page held below them, tinted with the site's theme colour.
-What is never on offer is a page drawn under a *visible* status bar: it would have a
-band across its top that looks live but sends every tap to the system instead.
+A page drawn under a *visible* status bar has a band across its top that looks live
+but sends every tap to the system instead, so that layout is only available as an
+explicit opt-in (see below).
 
 *Keep the status bar* is full screen with the clock, battery and signal left on
 screen — the navigation bar still goes, and the page is held below the status bar
@@ -126,7 +127,12 @@ Hiding the bars does not move the camera, so a full-screen app still stops below
 display cutout and fills that strip with the theme colour. *Draw under the camera
 cutout* gives the strip back to the page. That is worth it for a site whose top edge is
 empty, and not otherwise: unlike a status bar, no swipe reveals what the lens covers.
-It does not apply when the status bar is kept, since that bar already covers the lens.
+
+Turning on both *Keep the status bar* and *Draw under the camera cutout* runs the page
+up to the top edge and draws the status bar over it, transparent, whatever the site
+has there. The clock and icons pick light or dark from the theme colour, since that is
+the only hint the app has of what is behind them. Taps on the strip under the bar go
+to the system, so this suits a site whose top edge has nothing to tap.
 
 ## Domain rules
 

@@ -253,22 +253,38 @@ fun EditorScreen(
                 CapabilityToggle(
                     "Keep the status bar",
                     keepStatusBar,
-                    detail = "Leaves the clock, battery and signal strength on " +
-                        "screen. The navigation bar still goes, and the site is " +
-                        "held below the status bar rather than under it.",
+                    detail = if (drawUnderCutout) {
+                        "Leaves the clock, battery and signal strength on " +
+                            "screen. The navigation bar still goes. With the " +
+                            "site drawn under the camera cutout, the status bar " +
+                            "is drawn over the top of the page."
+                    } else {
+                        "Leaves the clock, battery and signal strength on " +
+                            "screen. The navigation bar still goes, and the site is " +
+                            "held below the status bar rather than under it."
+                    },
                 ) { keepStatusBar = it }
-            }
 
-            if (fullscreen && !keepStatusBar) {
                 CapabilityToggle(
                     "Draw under the camera cutout",
                     drawUnderCutout,
-                    caution = "Anything the site puts up there sits behind the lens"
-                        .takeIf { drawUnderCutout },
-                    detail = "Off, the page stops below the camera and the strip " +
-                        "is filled with the theme colour. Hiding the bars does not " +
-                        "move the camera, and unlike the status bar there is no " +
-                        "swipe that brings the covered part back.",
+                    caution = when {
+                        !drawUnderCutout -> null
+                        keepStatusBar -> "The top of the site sits behind the " +
+                            "status bar and the lens, and taps there reach the " +
+                            "system, not the site"
+                        else -> "Anything the site puts up there sits behind the lens"
+                    },
+                    detail = if (keepStatusBar) {
+                        "Off, the page stops below the status bar. On, the page " +
+                            "runs up to the top edge and the status bar is drawn " +
+                            "over it, whatever the site has there."
+                    } else {
+                        "Off, the page stops below the camera and the strip " +
+                            "is filled with the theme colour. Hiding the bars does not " +
+                            "move the camera, and unlike the status bar there is no " +
+                            "swipe that brings the covered part back."
+                    },
                 ) { drawUnderCutout = it }
             }
 

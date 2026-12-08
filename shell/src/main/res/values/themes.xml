@@ -5,9 +5,10 @@
       transparent so MainActivity can decide at runtime what goes behind them.
       Which it does depends on PwaConfig.fullscreen and keepStatusBar — the page
       takes the whole screen with the bars hidden, or a bar stays and the strip
-      behind it is filled with PwaConfig.themeColor. The light-bar flag below is only
-      the starting point; MainActivity overrides it from the theme colour's
-      luminance so the clock and battery stay legible.
+      behind it is filled with PwaConfig.themeColor. With drawUnderCutout set as
+      well, the status bar stays transparent and the page runs under it. The
+      light-bar flag below is only the starting point; MainActivity overrides it
+      from the theme colour's luminance so the clock and battery stay legible.
     -->
     <style name="Theme.Pwagen.Shell" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>

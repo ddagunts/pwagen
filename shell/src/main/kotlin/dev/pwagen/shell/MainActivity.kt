@@ -117,6 +117,20 @@ class MainActivity : Activity() {
     private var pullArmed = false
     private var pullIndicator: View? = null
 
+    /**
+     * Height of the strip at the top that the page runs under rather than being
+     * held clear of. The pull indicator is padded past it, so its text does not
+     * land behind the camera or the clock.
+     */
+    private var coveredTop = 0
+
+    /**
+     * Full screen with the status bar kept and the cutout given to the page: the
+     * site runs to the top edge and the status bar is drawn over it.
+     */
+    private val statusBarOverPage: Boolean
+        get() = config.fullscreen && config.keepStatusBar && config.drawUnderCutout
+
     // The touch listener below observes and never consumes, so the accessibility
     // click path it normally warns about is still the WebView's own.
     @SuppressLint("ClickableViewAccessibility")
@@ -392,7 +406,7 @@ class MainActivity : Activity() {
             textSize = 14f
             gravity = Gravity.CENTER
             setBackgroundColor(NOTICE_BACKGROUND)
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setPadding(dp(16), dp(10) + coveredTop, dp(16), dp(10))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -424,7 +438,9 @@ class MainActivity : Activity() {
      * top of the page behind the bar, where taps go to the system and never
      * reach the site — a band of the page that looks live and is not. So the app
      * either hides the bars and genuinely uses the whole screen, or keeps them
-     * and holds the page clear of them.
+     * and holds the page clear of them. The one exception is opted into: a site
+     * set to keep the status bar and draw under the cutout runs to the top edge,
+     * with the bar drawn over it.
      */
     // setDecorFitsSystemWindows is deprecated because edge-to-edge stopped being
     // optional, which is only true from API 35. This runs from 30, where it is
@@ -469,6 +485,13 @@ class MainActivity : Activity() {
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
                 )
 
+                // Opted into the lens: for a site whose top edge is empty, the
+                // extra strip is worth more than the content it could hide. Checked
+                // before the kept status bar because the site may opt into both.
+                // Then the bar stays on screen and is drawn over the page instead
+                // of holding it down.
+                config.drawUnderCutout -> Insets.NONE
+
                 // Full screen with the clock kept: only the status bar is still
                 // on screen, so it is the only bar the page has to clear. The
                 // navigation bar is hidden and its strip belongs to the page.
@@ -476,12 +499,16 @@ class MainActivity : Activity() {
                     WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
                 )
 
-                // Opted into the lens: for a site whose top edge is empty, the
-                // extra strip is worth more than the content it could hide.
-                config.drawUnderCutout -> Insets.NONE
-
                 else -> insets.getInsets(WindowInsets.Type.displayCutout())
             }
+
+            // Whatever the page now runs under at the top: the lens, and the
+            // status bar when it is drawn over the page. Zero in the modes that
+            // pad the page clear of both.
+            val top = insets.getInsets(
+                WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
+            ).top
+            coveredTop = (top - bars.top).coerceAtLeast(0)
 
             view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard))
             insets
@@ -520,7 +547,9 @@ class MainActivity : Activity() {
 
         // The bar icons are drawn over the theme colour whenever the bars are
         // visible, so a light theme colour needs dark icons or the clock and
-        // battery disappear into it.
+        // battery disappear into it. A status bar drawn over the page has the
+        // site behind it instead, and the theme colour is the only hint of
+        // that colour the app has.
         val color = themeColor() ?: return
         val appearance = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
             WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
@@ -542,11 +571,14 @@ class MainActivity : Activity() {
      * a bar is whatever the app draws there — which is why the root view carries
      * the same colour. They are kept for API 30 to 34, where they are still what
      * tints the bars.
+     *
+     * A status bar drawn over the page keeps the theme's transparent colour, so
+     * the site shows through it on API 30 to 34 as it does from 35 on.
      */
     @Suppress("DEPRECATION")
     private fun applyThemeColor() {
         val color = themeColor() ?: return
-        window.statusBarColor = color
+        if (!statusBarOverPage) window.statusBarColor = color
         window.navigationBarColor = color
 
         val description =if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
